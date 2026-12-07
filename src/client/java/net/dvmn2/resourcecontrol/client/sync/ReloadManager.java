@@ -1,5 +1,7 @@
 package net.dvmn2.resourcecontrol.client.sync;
 
+import net.dvmn2.resourcecontrol.client.api.ResourceControlApi;
+import net.dvmn2.resourcecontrol.client.api.ResourceControlEvents;
 import net.dvmn2.resourcecontrol.client.pack.PackProfiles;
 import net.dvmn2.resourcecontrol.client.state.ActivePacks;
 import net.dvmn2.resourcecontrol.client.util.Overlay;
@@ -93,8 +95,12 @@ public final class ReloadManager {
             PackProfiles.reload(client).whenComplete((ignored, error) -> client.execute(() -> {
                 if (error != null) {
                     LOGGER.error("Resource reload failed", error);
-                } else if (announce) {
-                    Overlay.show(client, Text.translatable("resourcecontrol.done"));
+                } else {
+                    if (announce) {
+                        Overlay.show(client, Text.translatable("resourcecontrol.done"));
+                    }
+                    ResourceControlEvents.PACKS_APPLIED.invoker()
+                            .onPacksApplied(ResourceControlApi.get().getActivePacks());
                 }
             }));
         } catch (RuntimeException ex) {

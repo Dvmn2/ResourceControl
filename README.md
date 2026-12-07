@@ -20,6 +20,7 @@ Package `net.dvmn2.resourcecontrol.client` (source set `client`; `src/main` hold
 |---|---|
 | `ResourceControlClient` | entry point: registers payloads, receivers, events and the command |
 | `ResourceControlConfig` | player settings (`config/resourcecontrol.json`); the server cannot override them |
+| `api.ResourceControlApi`, `ActivePack`, `ResourceControlEvents` | public read-only API and events for other mods (`ResourceControlApiImpl` is package-private) |
 | `command.ResourceControlCommand` | `/rc off\|on\|status\|clear\|shaders allow\|block` |
 | `mixin.ResourcePackManagerMixin` | adds our pack profiles to the client's `ResourcePackManager`; no logic of its own |
 | `network.LimitPayload`, `SyncPayload`, `StatusPayload` | packets and their codecs (format in Javadoc) |
@@ -48,7 +49,31 @@ Lifecycle:
 4. `DISCONNECT`: cancel work, reset consent state, drop session packs, request a reload after the world is closed.
 
 ## Public API
-None.
+Package `net.dvmn2.resourcecontrol.client.api` (client source set; add the mod as a `modImplementation` dependency).
+
+```java
+ResourceControlApi api = ResourceControlApi.get();
+ResourceControlEvents.PACKS_APPLIED.register(packs -> { /* ... */ });
+```
+
+All methods and all event listeners run on the client thread. The API is read-only: it cannot change the player's settings or packs, because the emergency switch and the shader block belong to the player.
+
+| Method | Result |
+|---|---|
+| `boolean isEnabled()` | whether the mod is switched on |
+| `boolean isBlockingShaders()` | whether the player rejects packs with shaders |
+| `List<ActivePack> getActivePacks()` | effective set, bottom layer first; immutable; may be ahead of the applied resources until the next reload finishes |
+| `int getPersistentCount()` | number of packs saved across restarts |
+
+`ActivePack` is a record: `name`, `sha1`, `size` (bytes), `priority`, `persistent`. The download url is not exposed.
+
+| Event | Fired |
+|---|---|
+| `ResourceControlEvents.PACKS_APPLIED` | after a resource reload that changed the set has finished successfully; carries the effective set |
+| `ResourceControlEvents.SYNC_FAILED` | when the server's set cannot be applied (invalid set, failed download or pack); carries a short English message; a refusal by the player does not fire it |
+| `ResourceControlEvents.ENABLED_CHANGED` | when the player runs `/rc on` or `/rc off`; carries the new state |
+
+A listener that throws is logged and does not affect other listeners or the mod.
 
 ## Protocol
 | Channel | Direction | Protocol | Format |

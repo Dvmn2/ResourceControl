@@ -1,6 +1,7 @@
 package net.dvmn2.resourcecontrol.client.sync;
 
 import net.dvmn2.resourcecontrol.client.ResourceControlConfig;
+import net.dvmn2.resourcecontrol.client.api.ResourceControlEvents;
 import net.dvmn2.resourcecontrol.client.network.LimitPayload;
 import net.dvmn2.resourcecontrol.client.network.ResourceControlProtocol;
 import net.dvmn2.resourcecontrol.client.network.StatusPayload.State;
@@ -84,7 +85,7 @@ public final class SyncManager implements ConsentManager.Listener {
         }
         long requested = Math.min(payload.maxPackBytes(), PackCache.MAX_PACK_SIZE);
         if (requested <= 0) {
-            StatusReporter.send(client, State.FAILED, "invalid size limit");
+            reportFailure(client, "invalid size limit");
             return;
         }
         consent.onLimit(client, requested);
@@ -132,6 +133,7 @@ public final class SyncManager implements ConsentManager.Listener {
         }
         config.enabled = enabled;
         ResourceControlConfig.save();
+        ResourceControlEvents.ENABLED_CHANGED.invoker().onEnabledChanged(enabled);
         if (enabled) {
             replay(client);
         } else {
@@ -213,7 +215,7 @@ public final class SyncManager implements ConsentManager.Listener {
         try {
             wanted = PackValidator.validate(payload, limit);
         } catch (IllegalArgumentException ex) {
-            StatusReporter.send(client, State.FAILED, ex.getMessage());
+            reportFailure(client, ex.getMessage());
             return;
         }
         boolean allowShaders = payload.allowShaders() && !ResourceControlConfig.get().blockShaders;
@@ -231,7 +233,7 @@ public final class SyncManager implements ConsentManager.Listener {
         } catch (RuntimeException ex) {
             // Last line of defence of the background thread: report instead of silently losing the task.
             LOGGER.error("Unexpected error while processing the pack set", ex);
-            StatusReporter.send(client, State.FAILED, "internal error");
+            reportFailure(client, "internal error");
         }
     }
 
@@ -333,8 +335,16 @@ public final class SyncManager implements ConsentManager.Listener {
         } else {
             String message = String.join("; ", failures);
             Overlay.show(client, Text.translatable("resourcecontrol.failed", message));
-            StatusReporter.send(client, State.FAILED, message);
+            reportFailure(client, message);
         }
+    }
+
+    /**
+     * Tells the server and other mods that the set could not be applied. Safe to call from any thread.
+     */
+    private static void reportFailure(MinecraftClient client, String message) {
+        StatusReporter.send(client, State.FAILED, message);
+        client.execute(() -> ResourceControlEvents.SYNC_FAILED.invoker().onSyncFailed(message));
     }
 
     private static Set<String> shaSet() {
